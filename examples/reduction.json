@@ -1,0 +1,9 @@
+{
+  "feedback": "x^128 + x^7 + x^2 + x + 1",
+  "step_poly": "x",
+  "mode": "galois",
+  "streams": [
+    {"name": "left",  "seed": "0x1",  "max_blocks": 129},
+    {"name": "right", "seed": "0x87", "max_blocks": 8}
+  ]
+}

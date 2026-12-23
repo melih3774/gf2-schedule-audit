@@ -1,184 +1,160 @@
 # gf2-schedule-audit
 
-Algebraic auditing of Galois and Fibonacci LFSR tweak, counter, and masking schedules over
-$\mathbb{F}_2[x]$, paired with an independent reference certificate verifier.
+**Can two blocks use the same register state?** `gf2-audit` checks Galois and
+Fibonacci LFSR schedules over GF(2). It reports exact periods and the first reuse
+within each stream. For each pair of streams it counts matches and locates the
+earliest one, or flags the pair as unresolved. A separate checker verifies the evidence.
 
-Requires Python 3.11+ standard library only (zero runtime dependencies).
+## The 129th block
 
-## Scope
+Suppose a hardware scheduler assigns the first 128 states of a cycle to `left` and the next
+eight to `right`. An inclusive upper bound (`i <= 128`) gives `left` one extra block.
+Both lanes have period $2^{128}-1$. Neither repeats a state within its own window.
 
-Linear recurrences over $\mathbb{F}_2$ drive XEX / IEEE P1619 XTS-AES sector-tweak generators
-($T_{i+1} = x \cdot T_i \bmod (x^{128} + x^7 + x^2 + x + 1)$), polynomial universal-hash and
-stream-whitening masks ($S_{i+1} = A(x) \cdot S_i \bmod f(x)$), and multi-stream hardware tap
-registers initialized from distinct domain seeds. Given a monic degree-$w$ feedback polynomial
-$f(x)$, non-zero step multiplier $A(x)$, realization mode (`galois` or right-shift `fibonacci`),
-and stream windows $(S^{(r)}, N_r)$, `gf2-schedule-audit` determines:
+![The two windows overlap in exactly one column. At state 0x87, left block 128 meets right block 0.](docs/reduction.svg)
 
-1. **Polynomial structure**: canonical characteristic-2 factorization, singularity
-   ($f(0) = 0$ or $\gcd(A, f) \ne 1$), maximum nilpotent pre-period, exact minimum and maximum
-   cycle periods, and proper invariant weak subspaces.
-2. **Per-stream trajectory bounds**: minimal pre-period $\mu_r$, minimal cycle period $P_r$,
-   zero-attractor collapse, and earliest in-window self-reuse $(\mu_r, \mu_r + P_r)$.
-3. **Pairwise collision & orbit separation**: exact collision count, earliest-horizon reuse
-   $\arg\min_{(i,j)} (\max(i, j), i, j)$, and lexicographically first reuse on
-   $[0, N_a) \times [0, N_b)$, or an algebraic witness certifying steady-orbit disjointness.
+Columns align equal states. The numbers inside each lane are local block indices.
+A comparison at equal clock indices would miss **`left[128] == right[0]`**.
+If the register supplies a block mask, those two blocks get the same mask.
 
-## Algebraic Model
+Run the [two-lane fixture](examples/reduction.json) from a checkout with Python 3.11+
+in a virtual environment. The package has no runtime dependencies beyond Python.
 
-- **Galois $\leftrightarrow$ Fibonacci Hankel Conjugacy (`gf2_poly`)**: A width-$w$ right-shift
-  Fibonacci register with companion matrix $C_f^{\mathsf{T}}$ satisfies
-  $H \cdot C_f^{\mathsf{T}} = C_f \cdot H$ under the anti-upper-triangular Hankel matrix
-  $H_{i,j} = [x^{i+j+1}] f(x)$. Because $f$ is monic, $H$ has ones along its anti-diagonal
-  ($\det_{\mathbb{F}_2}(H) = 1$) for every monic $f$, including reducible, repeated-root, and
-  singular $f(0) = 0$ polynomials.
-- **Nilpotent-Unit Split & Transient/Steady Separation (`auditor`)**: Factoring
-  $f(x) = f_{\text{nilp}}(x) \cdot f_{\text{unit}}(x)$ into prime powers dividing $A(x)$ versus
-  coprime to $A(x)$ isolates transient steps from purely periodic components. Under a
-  deterministic transition map, every successor of a periodic state remains periodic; a
-  transient state at step $t < \mu$ therefore cannot equal any periodic state without making
-  step $t$ periodic and contradicting the minimal pre-period $\mu$. Cross-stream collisions
-  partition strictly into the finite transient prefix
-  $[0, \min(N_a, \mu_a)) \times [0, \min(N_b, \mu_b))$ and the steady periodic suffix
-  $[\mu_a, N_a) \times [\mu_b, N_b)$.
-- **Subgroup Discrete Logarithms & Characteristic-2 Hensel Lifting (`dlog_crt`)**: On each
-  coprime primary factor $g(x)^e$, steady states are reduced by their $g$-adic valuation $v_g$;
-  discrete logarithms in $\langle A \bmod g \rangle \subseteq (\mathbb{F}_2[x]/(g))^\times$ of
-  order $o_1 = \operatorname{ord}_g(A)$ are solved via Pohlig-Hellman, table-cached BSGS
-  ($q \le 2^{25}$), and $O(1)$-memory 16-branch Teske Pollard-Rho (bounded by `max_prime`,
-  default $2^{38}$). Solutions lift from $g^m$ to $g^{m'}$ ($m' = \min(2m, k)$) via Hensel
-  doubling. In characteristic $2$, when $g(x) \mid A'(x)$ the multiplicative order can
-  stabilize across an initial lift rather than doubling at every step—for example,
-  $\operatorname{ord}_{g^2}(A) = \operatorname{ord}_g(A) = 3$ for $A(x) = x^2 + 1$ modulo
-  $(x^2 + x + 1)^2$—so each step tests $A^{N_m} \equiv 1 \pmod{g^{m'}}$ explicitly before
-  testing lifted candidates $\{d_m\}$ or $\{d_m, d_m + N_m\}$.
-- **Generalized Non-Coprime CRT & Window Counting (`dlog_crt`)**: Component congruences
-  $d \equiv d_r \pmod{n_r}$ are merged via non-coprime CRT; because
-  $\gcd(2^{d_1} - 1, 2^{d_2} - 1) = 2^{\gcd(d_1, d_2)} - 1$, distinct irreducible factors share
-  nontrivial period divisors whenever $\gcd(d_1, d_2) > 1$. Steady collisions
-  $(i - j) \equiv d_0 \pmod P$ on $[0, W_a) \times [0, W_b)$ are counted in $O(1)$ arithmetic.
-
-## Trust Model & Independent Reference Verifier (`cert.py`)
-
-`audit_schedule(spec)` emits a serializable `AuditCertificate` (`to_dict` / `from_dict`, with
-hex encoding for arbitrary-width integers). The independent reference verifier (`cert.py`)
-imports no arithmetic, factorization, primality, or discrete-logarithm routines from sibling
-modules. Its trusted computing base is the Python runtime and `cert.py` itself:
-
-- **Resource bounds**: Rejects $\deg(f) > \text{max\_degree}$ or
-  $\deg(A) > \text{max\_degree}$ (default `max_degree=4096`) and caps `pratt_certificates` at
-  $4096$ steps before running schoolbook polynomial arithmetic.
-- **Unconditional Lucas-Pratt primality proofs**: Certifies every odd prime in
-  `pratt_certificates` from base prime $2$ via Lucas's Converse of Fermat's Little Theorem
-  ($\prod q_i^{e_i} = p - 1$, $a^{p-1} \equiv 1 \pmod p$, and $a^{(p-1)/q_i} \not\equiv 1 \pmod p$
-  for each previously certified prime $q_i$). Integer orders ($\deg g$, $2^{\deg g} - 1$, and
-  stream periods $P$) are factored exclusively over certified primes; any unfactored cofactor
-  $> 1$ fails verification, removing probabilistic primality and unbounded factoring from `cert.py`.
-- **Verdict & report binding**: Checks Rabin irreducibility, canonical $(\deg g, g)$ factor
-  ordering, minimal stream $(\mu, P)$ witnesses, transient collisions, and pairwise verdicts:
-  `STEADY_ORBIT` (checked via Euclidean period-grid tiling), `VALUATION_MISMATCH`,
-  `COSET_DISJOINT`, `LIFT_OBSTRUCTION`, `CRT_INCONSISTENT`, and `BUDGET_EXCEEDED`.
-
-## Installation
-
-```bash
-git clone https://github.com/melih3774/gf2-schedule-audit.git
-cd gf2-schedule-audit
-pip install .
-pip install -e ".[dev]"  # pytest, ruff, mypy
+```sh
+python -m pip install .
+gf2-audit schedule --config examples/reduction.json --strict-cert --fail-on-reuse
 ```
 
-## Python API
+The command exits with **code 2**. These are the relevant lines from stdout and stderr.
 
-```python
-from gf2_schedule_audit import (
-    ScheduleSpec,
-    StreamSpec,
-    X,
-    audit_polynomial,
-    audit_schedule,
-    mul,
-    parse_poly,
-    powmod,
-    verify_certificate,
-)
-
-xts = audit_polynomial("x^128 + x^7 + x^2 + x + 1")
-assert xts.is_irreducible and xts.is_primitive and xts.max_cycle_period == (1 << 128) - 1
-
-g44 = parse_poly("x^44 + x^6 + x^5 + x^2 + 1")
-g16 = parse_poly("x^16 + x^5 + x^3 + x^2 + 1")
-f = mul(mul(g44, g44), g16)
-
-spec = ScheduleSpec.create(
-    feedback=f,
-    streams=[
-        StreamSpec("tweak_a", 0x1, 1 << 56),
-        StreamSpec("tweak_b", powmod(X, (1 << 50) + 1337, f), 1 << 56),
-        StreamSpec("mask_subspace", g44, 1 << 56),
-    ],
-)
-report = audit_schedule(spec)
-assert report.certificate is not None
-assert verify_certificate(spec, report, report.certificate) == []
+```text
+Certificate       : VERIFIED
+  - (left, right): [COLLISION] earliest=(128, 0), horizon=128, count=1
+security gate failed: pair ('left', 'right') has COLLISION at blocks (128, 0)
 ```
 
-## Command-Line Interface (`gf2-audit`)
+**The certificate passes. The schedule fails.** `VERIFIED` means the checker
+accepted the proof of a collision. The `--fail-on-reuse` gate acts on that result.
+To save the evidence and check it in a separate invocation, run the audit without
+the gate.
 
-```bash
-# 1. Polynomial audit with CI primitivity gate (supports --fibonacci-taps WIDTH:MASK)
-gf2-audit poly "x^128 + x^7 + x^2 + x + 1" --require-primitive
-
-# 2. Multi-stream audit emitting spec, report, and Lucas-Pratt proof certificate
-gf2-audit schedule \
-  -f "x^64 + x^4 + x^3 + x + 1" \
-  -s "enc:0x1:1048576" \
-  -s "mac:0x0123456789abcdef:1048576" \
-  --fail-on-reuse \
-  --json > report.json
-
-# 3. Standalone verification of a JSON audit artifact (file path or '-' for stdin)
-gf2-audit verify report.json
+```sh
+gf2-audit schedule --config examples/reduction.json --json > audit.json
+gf2-audit verify audit.json
 ```
 
 ```text
 Certificate: VERIFIED
 ```
 
-If a prime subgroup divisor exceeds `--max-prime` without an in-window hit, `gf2-audit schedule`
-reports `Certificate: PARTIAL (unproven BUDGET_EXCEEDED pairs)` (`"certificate_status": "PARTIAL"`
-in JSON). `gf2-audit verify` exits with code `3` on `PARTIAL` artifacts unless `--allow-partial`
-is passed.
+### Why 0x87?
 
-| Exit Code | Constant | Condition |
-| ---: | :--- | :--- |
-| `0` | `EXIT_OK` | Audit or verification succeeded and all enabled gates passed. |
-| `1` | `EXIT_INPUT_ERROR` | Malformed CLI arguments, invalid polynomial/seed, or JSON schema error. |
-| `2` | `EXIT_GATE_FAILED` | Policy gate failed (`--require-primitive`, `--require-irreducible`, `--fail-on-reuse`). |
-| `3` | `EXIT_CERT_FAILED` | Missing certificate, `PARTIAL` rejected under strict policy, or `verify_certificate` error. |
+The left register starts at `1` and advances by multiplication by $x$. On the first
+carry, $x^{128}$ reduces to $x^7 + x^2 + x + 1$, exactly the seed of `right`.
+The polynomial passes the same primitivity check used in [CI](.github/workflows/ci.yml).
 
-## Benchmarks
+```sh
+gf2-audit poly "x^128 + x^7 + x^2 + x + 1" --require-primitive
+```
 
-Reproduce via `python benchmarks/run_benchmarks.py` (Python 3.14.6,
-`AMD64 (Intel64 Family 6 Model 186 Stepping 2, GenuineIntel)`, `warmup=1`, `iterations=7`,
-median ms). Cold Audit calls `clear_caches()` before every iteration; Warm Audit leaves caches
-populated; Cert Verify measures `verify_certificate` in `cert.py`.
+This is also the field polynomial in [NIST SP 800-38D, section 6.3](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf#page=19).
+Here integer bit $k$ is the coefficient of $x^k$. The standard writes the constant
+coefficient on the left, so its reduction string starts with `0xe1`.
+The lanes and bounds are synthetic. The audit covers full register states under
+the specified recurrence. It makes no claim about GHASH, key derivation, or the RTL
+that supplies those states.
 
-| Workload | Width | Streams | Cold Audit (ms) | Warm Audit (ms) | Cert Verify (ms) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| 1. IEEE P1619 XTS-AES / GCM 128-bit poly | 128 | 0 | 5.72 | 3.52 | 11.15 |
-| 2. 127-bit Mersenne primitive poly | 127 | 0 | 6.73 | 0.36 | 1.14 |
-| 3. 64-bit primitive 4-stream collision | 64 | 4 | 42.30 | 34.40 | 11.16 |
-| 4. 96-bit primitive 4-stream collision | 96 | 4 | 106.51 | 83.95 | 41.32 |
-| 5. 104-bit equal-degree CRT (32+32+40) | 104 | 5 | 146.18 | 117.66 | 97.82 |
-| 6. 124-bit repeated-factor Hensel (44^2+36) | 124 | 5 | 92.49 | 59.51 | 171.29 |
-| 7. 128-bit singular Fibonacci (x^4*62+62) | 128 | 4 | 1896.14 | 1682.85 | 66.79 |
-| 8. 256-bit composite domain-sep (64x4) | 256 | 4 | 463.10 | 348.29 | 171.43 |
+### What happens at 128 blocks?
 
-Workload 7 is dominated by $O(1)$-memory Pollard-Rho discrete logarithms in the prime-order
-subgroup $q = 715\,827\,883$ ($\approx 2^{29.4}$, above the $2^{25}$ BSGS baby-step table cutoff)
-of $2^{62} - 1$ across pairwise stream reductions, whereas the remaining workloads factor into
-prime subgroups $\le 2^{25}$ served from cached baby-step tables.
+```sh
+gf2-audit schedule -f "x^128 + x^7 + x^2 + x + 1" -s left:1:128 -s right:0x87:8 --strict-cert
+```
 
-## License
+The overlap disappears. Every state on the left has one set bit, while each of
+the eight states on the right has four.
 
-MIT License ([LICENSE](LICENSE)).
+Why **`PARTIAL` and exit 3**? At the default budget the solver falls back to
+a bounded search for this pair. It finds no hit and produces no proof of the
+relative phase. The extra block in the first run gave it a witness the checker
+could validate directly.
+
+## What the checker trusts
+
+[`auditor.py`](src/gf2_schedule_audit/auditor.py) finds witnesses.
+[`cert.py`](src/gf2_schedule_audit/cert.py) checks them with its own polynomial
+arithmetic. For the two lanes it checks the exact periods, advances `left` by the
+claimed offset of 128, compares the result with `right`, then counts the matches
+inside the windows. It never needs to solve for the offset.
+
+`gf2-audit verify` reads the specification **from the artifact**. When a build
+has its own approved inputs, supply them to `verify_certificate`. The following
+example uses the fixture as the specification and the saved JSON as evidence.
+
+```python
+import json
+from pathlib import Path
+
+from gf2_schedule_audit import AuditReport, ScheduleSpec, verify_certificate
+
+config = Path("examples/reduction.json").read_text(encoding="utf-8")
+expected = ScheduleSpec.from_dict(json.loads(config))
+report = AuditReport.from_dict(json.loads(Path("audit.json").read_text(encoding="utf-8")))
+if report.certificate is None:
+    raise ValueError("Missing certificate")
+errors = verify_certificate(expected, report, report.certificate)
+if errors:
+    raise ValueError(errors)
+print(report.pairs[0].earliest_reuse)  # (128, 0)
+```
+
+[**Walk through the verifier**](docs/verification.md) on a four-bit register.
+Swap in a matching report and witness from another run, see exactly which
+equation rejects them, and check the collision count by hand.
+
+## Reading an audit
+
+`-s NAME:SEED:BLOCKS` covers indices `[0, BLOCKS)`, with the seed at index zero.
+The auditor checks self-reuse for each stream and compares every unordered
+pair over the Cartesian product of its windows.
+
+| Pair status | What follows |
+| --- | --- |
+| `COLLISION` | At least one index pair shares a state. The report gives the count and first match. |
+| `WINDOW_FREE` | The streams share a cycle. The requested windows do not intersect on it. |
+| `DISJOINT` | A witness separates the steady orbits. There is no in-window match. |
+| `BUDGET_EXCEEDED` | The steady relation remains unproved. A zero count here cannot establish separation. |
+
+The default Galois step is `x`. Use `--step-poly` for another nonzero multiplier.
+Primitivity describes the feedback polynomial. A different multiplier can
+[shorten the period](docs/verification.md#3-the-relation-between-the-steady-states).
+For a right-shift Fibonacci register, pass both `--mode fibonacci` and
+`--fibonacci-taps WIDTH:MASK`. The tap option encodes the polynomial and the
+mode selects the register convention. Fibonacci requires step `x`.
+
+| CLI policy | Exit behavior |
+| --- | --- |
+| `poly --require-primitive` or `--require-irreducible` | `2` if the feedback polynomial fails the requested property. |
+| `schedule` | Checks its certificate by default. A collision or valid partial result alone returns `0`. `--no-cert` skips proof generation and checking. |
+| `schedule --strict-cert --fail-on-reuse` | `3` for an incomplete or failed proof, otherwise `2` for self-reuse or a pair collision. |
+| `schedule --fail-on-reuse` | Also rejects unresolved pairs with `2` when `--strict-cert` is absent. |
+| `verify FILE` or `verify -` | `3` for a missing, failed or partial proof. `--allow-partial` accepts valid partial results with `0` and JSON `verified: false`. |
+
+Successful checks return `0`. Input and schema errors return `1`. Keep JSON artifacts
+in UTF-8 and use a parser that preserves large integers.
+
+## Reproduce the checks
+
+```sh
+python -m pip install -e ".[dev]"
+ruff check src tests benchmarks
+mypy src benchmarks
+pytest -m "not slow"
+```
+
+The [differential tests](tests/test_blackbox_oracle.py) compare the algebraic
+results with literal register stepping on 3,050 randomized schedules in CI.
+Run `pytest` to include the longer stress test.
+The [benchmark results](benchmarks/README.md) separate cold and warm solver
+runs from certificate verification across eight workloads.
+
+[MIT license](LICENSE)

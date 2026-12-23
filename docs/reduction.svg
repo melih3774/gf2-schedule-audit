@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="196" viewBox="0 0 920 196"
+     role="img" aria-labelledby="title description">
+  <title id="title">Two windows on the same 128-bit register cycle</title>
+  <desc id="description">Columns align equal states. The left lane uses blocks 0 through 128.
+    The right lane uses blocks 0 through 7. Only the last block of the left lane and the
+    first block of the right lane share a column, at state 0x87.</desc>
+  <rect width="920" height="196" rx="8" fill="#101b27"/>
+  <path d="M113 60H893 M113 120H893" stroke="#2a3b4b" stroke-dasharray="3 5"/>
+  <rect x="503" y="12" width="78" height="172" rx="5" fill="#392e24"/>
+  <path d="M542 47V151" stroke="#ffba72" stroke-width="2" stroke-dasharray="4 4"/>
+
+  <!-- Each bus carries a lane-local block index. Idle segments have no index. -->
+  <g stroke-width="1.8" stroke-linejoin="round">
+    <path d="M581 91H893 M113 151H503" stroke="#536678"/>
+    <path d="M113 91l8-20h62l16 40h62l8-20 8-20h62l16 40h62l16-40h62l8 20
+             -8 20h-62l-16-40h-62l-16 40h-62l-8-20-8-20h-62l-16 40h-62Z"
+          fill="#17393e" stroke="#69dfcf"/>
+    <path d="M581 151l8-20h62l16 40h62l16-40h62l16 40h62l8-20-8-20h-62l-16 40h-62
+             l-16-40h-62l-16 40h-62Z" fill="#1b314f" stroke="#8abaff"/>
+    <path d="M503 91l8-20h62l8 20-8 20h-62Z M503 151l8-20h62l8 20-8 20h-62Z"
+          fill="#ffba72" stroke="#ffba72"/>
+  </g>
+
+  <g font-family="Consolas, 'Liberation Mono', monospace" font-size="18" text-anchor="middle">
+    <g text-anchor="start" font-weight="bold">
+      <text x="24" y="38" fill="#cbd7e3">state</text>
+      <text x="24" y="97" fill="#69dfcf">left</text>
+      <text x="24" y="157" fill="#8abaff">right</text>
+    </g>
+    <g fill="#e0e9f2">
+      <text x="152" y="38">1</text>
+      <text x="230" y="38">x</text>
+      <text x="308" y="38">…</text>
+      <text x="386" y="38">x^126</text>
+      <text x="464" y="38">x^127</text>
+      <text x="542" y="38" fill="#ffba72" font-weight="bold">0x87</text>
+      <text x="620" y="38">0x10e</text>
+      <text x="698" y="38">0x21c</text>
+      <text x="776" y="38">…</text>
+      <text x="854" y="38">0x4380</text>
+    </g>
+    <g fill="#b3f7ed">
+      <text x="152" y="97">0</text>
+      <text x="230" y="97">1</text>
+      <text x="308" y="97">…</text>
+      <text x="386" y="97">126</text>
+      <text x="464" y="97">127</text>
+    </g>
+    <g fill="#c7deff">
+      <text x="620" y="157">1</text>
+      <text x="698" y="157">2</text>
+      <text x="776" y="157">…</text>
+      <text x="854" y="157">7</text>
+    </g>
+    <g fill="#101b27" font-weight="bold">
+      <text x="542" y="97">128</text>
+      <text x="542" y="157">0</text>
+    </g>
+  </g>
+</svg>
