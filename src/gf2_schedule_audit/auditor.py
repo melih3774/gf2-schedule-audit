@@ -730,14 +730,23 @@ def audit_schedule(
     stream_certs: list[StreamCertificate] = []
 
     for s_spec in spec.streams:
-        if not s_spec.name:
-            raise ValueError("stream name must be non-empty")
+        if not isinstance(s_spec.name, str) or not s_spec.name:
+            raise ValueError("stream name must be a non-empty string")
         if s_spec.name in seen_names:
             raise ValueError(f"duplicate stream name: {s_spec.name!r}")
         seen_names.add(s_spec.name)
-        if s_spec.seed < 0 or s_spec.seed >= state_limit:
+        if (
+            isinstance(s_spec.seed, bool)
+            or not isinstance(s_spec.seed, int)
+            or s_spec.seed < 0
+            or s_spec.seed >= state_limit
+        ):
             raise ValueError(f"stream {s_spec.name!r} seed must lie in [0, 2^{w})")
-        if s_spec.max_blocks < 0:
+        if (
+            isinstance(s_spec.max_blocks, bool)
+            or not isinstance(s_spec.max_blocks, int)
+            or s_spec.max_blocks < 0
+        ):
             raise ValueError(f"stream {s_spec.name!r} max_blocks must be >= 0")
 
         s_galois = (

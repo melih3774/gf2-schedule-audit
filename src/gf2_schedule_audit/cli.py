@@ -778,7 +778,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                 print(
                     json.dumps(
                         {
-                            "verified": True,
+                            "verified": False,
+                            "partial_valid": True,
                             "certificate_status": "PARTIAL",
                             "errors": [],
                         },

@@ -686,11 +686,19 @@ class TestVerifySubcommand:
         assert rc_strict == EXIT_CERT_FAILED
         assert "DLog prime subgroup exceeded max_prime budget" in cap_strict.err
 
-        # --allow-partial accepts valid PARTIAL certificate with exit code 0
+        # --allow-partial accepts valid PARTIAL certificate with exit code 0 (verified=False)
         rc_allow = main(["verify", str(partial_path), "--allow-partial"])
         cap_allow = capsys.readouterr()
         assert rc_allow == EXIT_OK
         assert "Certificate: PARTIAL" in cap_allow.out
+
+        rc_allow_json = main(["verify", str(partial_path), "--allow-partial", "--json"])
+        cap_allow_json = capsys.readouterr()
+        assert rc_allow_json == EXIT_OK
+        allow_payload = json.loads(cap_allow_json.out)
+        assert allow_payload["verified"] is False
+        assert allow_payload["partial_valid"] is True
+        assert allow_payload["certificate_status"] == "PARTIAL"
 
     def test_verify_malformed_schema_returns_exit_1(
         self,

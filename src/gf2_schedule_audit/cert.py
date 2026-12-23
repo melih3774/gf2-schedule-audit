@@ -745,8 +745,10 @@ def verify_certificate(
 ) -> list[str]:
     """Independently verify ``cert`` and ``report`` against ``spec``.
 
-    Returns an empty list ``[]`` if and only if every polynomial, stream, and pair claim is
-    algebraically proven valid within ``max_degree``.
+    Under default ``allow_budget_exceeded=False``, returns ``[]`` if and only if every
+    polynomial, stream, and pair claim is algebraically proven valid within ``max_degree``.
+    When ``allow_budget_exceeded=True``, validates all polynomial, stream, transient, and
+    non-budget pair proofs while permitting unproven ``BUDGET_EXCEEDED`` pair records.
     """
     if not isinstance(allow_budget_exceeded, bool):
         return ["allow_budget_exceeded must be a bool"]
@@ -1073,8 +1075,17 @@ def verify_certificate(
 
         mu = cert_s.preperiod
         period = cert_s.period
-        if not _is_strict_int(mu) or not _is_strict_int(period) or mu < 0 or period < 1:
-            errors.append(f"stream {spec_s.name!r}: invalid preperiod={mu!r} or period={period!r}")
+        if (
+            not _is_strict_int(mu)
+            or not _is_strict_int(period)
+            or mu < 0
+            or mu > max_degree
+            or period < 1
+            or period.bit_length() > max(64, 2 * w)
+        ):
+            errors.append(
+                f"stream {spec_s.name!r}: out-of-bounds preperiod={mu!r} or period={period!r}"
+            )
             stream_valid[spec_s.name] = False
             continue
 
